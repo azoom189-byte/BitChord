@@ -94,12 +94,19 @@ object SoundCloudClient {
 
     private const val API_BASE = "https://api-v2.soundcloud.com"
     private const val WEB_HOME = "https://soundcloud.com"
+    private const val MOBILE_HOME = "https://m.soundcloud.com"
     private const val USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/126.0.0.0 Safari/537.36"
+    private const val MOBILE_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/124.0.0.0 Mobile Safari/537.36"
+            "Chrome/126.0.0.0 Mobile Safari/537.36"
 
-    private val SCRIPT_SRC_REGEX = Regex("""https://a-v2\.sndcdn\.com/assets/[^"']+\.js""")
-    private val CLIENT_ID_REGEX = Regex("""client_id\s*[:=]\s*["']([a-zA-Z0-9]{20,40})["']""")
+    private val SCRIPT_SRC_REGEX = Regex("""https://[^"'\s]*sndcdn\.com/assets/[^"'\s]+\.js""")
+    private val CLIENT_ID_PATTERNS = listOf(
+        Regex("""["']?client_id["']?\s*[:=]\s*["']([a-zA-Z0-9]{28,36})["']"""),
+        Regex("""client_id=([a-zA-Z0-9]{28,36})"""),
+    )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val clientIdMutex = Mutex()
@@ -400,26 +407,30 @@ object SoundCloudClient {
         }
     }
 
-    private fun discoverClientId(): String {
-        val homeReq = Request.Builder()
-            .url(WEB_HOME)
-            .header("User-Agent", USER_AGENT)
-            .build()
-        val html = Http.client.newCall(homeReq).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Could not load SoundCloud homepage (HTTP ${resp.code})")
-            resp.body?.string().orEmpty()
-        }
-        val scripts = SCRIPT_SRC_REGEX.findAll(html).map { it.value }.toList().asReversed()
-        for (scriptUrl in scripts.take(8)) {
-            val jsReq = Request.Builder()
-                .url(scriptUrl)
-                .header("User-Agent", USER_AGENT)
-                .build()
-            val js = runCatching {
-                Http.client.newCall(jsReq).execute().use { it.body?.string().orEmpty() }
-            }.getOrNull().orEmpty()
-            val match = CLIENT_ID_REGEX.find(js)?.groupValues?.getOrNull(1)
+    private fun findClientIdInText(text: String): String? {
+        for (pattern in CLIENT_ID_PATTERNS) {
+            val match = pattern.find(text)?.groupValues?.getOrNull(1)
             if (!match.isNullOrBlank()) return match
+        }
+        return null
+    }
+
+    private fun discoverClientId(): String {
+        for ((homeUrl, ua) in listOf(WEB_HOME to USER_AGENT, MOBILE_HOME to MOBILE_USER_AGENT)) {
+            val html = runCatching {
+                val req = Request.Builder().url(homeUrl).header("User-Agent", ua).header("Accept", "text/html,application/xhtml+xml").build()
+                Http.client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string().orEmpty() else "" }
+            }.getOrDefault("")
+            if (html.isEmpty()) continue
+            findClientIdInText(html)?.let { return it }
+            val scripts = SCRIPT_SRC_REGEX.findAll(html).map { it.value }.distinct().toList().asReversed()
+            for (scriptUrl in scripts.take(20)) {
+                val js = runCatching {
+                    val req = Request.Builder().url(scriptUrl).header("User-Agent", ua).build()
+                    Http.client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string().orEmpty() else "" }
+                }.getOrDefault("")
+                findClientIdInText(js)?.let { return it }
+            }
         }
         throw IOException("Could not discover SoundCloud client_id")
     }
