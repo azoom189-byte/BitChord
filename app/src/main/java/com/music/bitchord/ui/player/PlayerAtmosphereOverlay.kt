@@ -153,7 +153,7 @@ fun PlayerAtmosphereOverlay(
 
         val songPlaysAll = allTime?.songs?.firstOrNull { it.song.videoId == target.videoId }?.plays ?: 0
         val artistPlaysMonth = month?.artists?.firstOrNull {
-            ArtistDisplayFormatter.mergeKey(it.title) == ArtistDisplayFormatter.mergeKey(cleanArtist)
+            ArtistDisplayFormatter.artistGroupKey(it.title) == ArtistDisplayFormatter.artistGroupKey(cleanArtist)
         }?.plays ?: 0
         val topRank = month?.songs?.indexOfFirst { it.song.videoId == target.videoId }?.takeIf { it in 0..4 }
 
