@@ -1680,4 +1680,21 @@
     <string name="disable_artist_video_subtitle">在藝人頁面和首頁精選推薦中顯示靜態照片，而非循環影片</string>
     <string name="keep_screen_on">保持螢幕開啟</string>
     <string name="keep_screen_on_subtitle">開啟「正在播放」時保持螢幕開啟；裝置的螢幕逾時設定不變</string>
+    <string name="soundcloud">SoundCloud</string>
+    <string name="soundcloud_sign_in">Sign in to SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Sign in to access your SoundCloud liked tracks and playlists, or search SoundCloud directly.</string>
+    <string name="soundcloud_disconnect">Disconnect SoundCloud</string>
+    <string name="soundcloud_library_subtitle">Likes, playlists, and search</string>
+    <string name="soundcloud_search_hint">Search SoundCloud tracks…</string>
+    <string name="soundcloud_search_results">Search Results</string>
+    <string name="soundcloud_empty_tracks">No tracks found in this SoundCloud collection.</string>
+    <string name="sources_hub_tab">Sources</string>
+    <string name="sources_hub_title">Sources</string>
+    <string name="sources_hub_subtitle">Browse your downloads by app</string>
+    <string name="source_youtube_music">YouTube Music</string>
+    <string name="source_other_addons">Other Sources</string>
+    <string name="source_track_singular">1 track</string>
+    <string name="source_track_plural">%1$d tracks</string>
+    <string name="source_no_downloads">No downloaded tracks from this source yet.</string>
+    <string name="sources_online_section">Open Online</string>
 </resources>

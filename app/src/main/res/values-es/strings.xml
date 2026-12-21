@@ -1715,4 +1715,21 @@
     <string name="connect_addon_already">%1$s ya está aquí</string>
     <string name="connect_addon_failed">No se pudo añadir %1$s</string>
     <string name="connect_footer">Funciona en la misma red Wi-Fi o Ethernet, en el punto de acceso de este teléfono y mediante anclaje por USB. Un PC vinculado se vuelve a conectar solo, incluso tras reiniciarse o cambiar de dirección IP.</string>
+    <string name="soundcloud">SoundCloud</string>
+    <string name="soundcloud_sign_in">Sign in to SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Sign in to access your SoundCloud liked tracks and playlists, or search SoundCloud directly.</string>
+    <string name="soundcloud_disconnect">Disconnect SoundCloud</string>
+    <string name="soundcloud_library_subtitle">Likes, playlists, and search</string>
+    <string name="soundcloud_search_hint">Search SoundCloud tracks…</string>
+    <string name="soundcloud_search_results">Search Results</string>
+    <string name="soundcloud_empty_tracks">No tracks found in this SoundCloud collection.</string>
+    <string name="sources_hub_tab">Sources</string>
+    <string name="sources_hub_title">Sources</string>
+    <string name="sources_hub_subtitle">Browse your downloads by app</string>
+    <string name="source_youtube_music">YouTube Music</string>
+    <string name="source_other_addons">Other Sources</string>
+    <string name="source_track_singular">1 track</string>
+    <string name="source_track_plural">%1$d tracks</string>
+    <string name="source_no_downloads">No downloaded tracks from this source yet.</string>
+    <string name="sources_online_section">Open Online</string>
 </resources>
