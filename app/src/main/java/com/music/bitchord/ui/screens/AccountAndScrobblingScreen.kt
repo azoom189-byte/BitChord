@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.auth.clearSoundCloudWebSession
 import com.music.bitchord.auth.clearSpotifyWebSession
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +50,7 @@ fun AccountAndScrobblingScreen(
     onOpenResonanceLogin: () -> Unit,
     onOpenDiscord: () -> Unit,
     onOpenSpotify: () -> Unit,
+    onOpenSoundCloud: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -75,6 +77,7 @@ fun AccountAndScrobblingScreen(
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val soundcloudConnected by AppSettings.soundcloudOauthToken.collectAsStateWithLifecycle()
     val youtubePremiumAudio by AppSettings.youtubePremiumAudio.collectAsStateWithLifecycle()
 
     Column(
@@ -145,6 +148,30 @@ fun AccountAndScrobblingScreen(
                     onClick = {
                         clearSpotifyWebSession()
                         AppSettings.setSpotifySpdcToken("")
+                    },
+                )
+            }
+        }
+
+        SettingsGroup(
+            header = stringResource(R.string.soundcloud),
+            footer = stringResource(R.string.soundcloud_connect_subtitle),
+        ) {
+            SettingsRow(
+                icon = SfIcons.Cloud,
+                title = stringResource(R.string.soundcloud),
+                subtitle = stringResource(
+                    if (soundcloudConnected.isNotBlank()) R.string.connected else R.string.tap_to_connect,
+                ),
+                onClick = onOpenSoundCloud,
+            )
+            if (soundcloudConnected.isNotBlank()) {
+                FullWidthDivider()
+                DestructiveRow(
+                    label = stringResource(R.string.soundcloud_disconnect),
+                    onClick = {
+                        clearSoundCloudWebSession()
+                        AppSettings.setSoundcloudOauthToken("")
                     },
                 )
             }

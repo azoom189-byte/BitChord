@@ -1,5 +1,6 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.data.model.ArtistDisplayFormatter
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -100,7 +101,10 @@ object LocalGroups {
         return when (group.kind) {
             ALBUM -> folderSongs.filter { it.albumName == group.name }.sortedForAlbum()
             FOLDER -> folderSongs.filter { it.directory() == group.name }.sortedByTitle()
-            else -> folderSongs.filter { it.artist == group.name }.sortedByTitle()
+            else -> {
+                val targetKey = ArtistDisplayFormatter.artistGroupKey(group.name)
+                folderSongs.filter { ArtistDisplayFormatter.artistGroupKey(it.artist) == targetKey }.sortedByTitle()
+            }
         }
     }
 
@@ -155,7 +159,7 @@ object LocalGroups {
             }
         return (asked + derived).sortedWith(
             compareByDescending<LocalGroup> { it.downloadId != null }
-                .thenBy { it.title.lowercase(Locale.ROOT) },
+                .thenComparator { a, b -> ArtistDisplayFormatter.naturalCompare(a.title, b.title) },
         )
     }
 
@@ -164,9 +168,12 @@ object LocalGroups {
      * a picture of whoever made it, so the page opens on a placeholder.
      */
     fun artistsOf(folderId: String, songs: List<Song>): List<LocalGroup> =
-        songs.groupBy { it.artist }
-            .map { (name, group) -> artist(folderId, name, group) }
-            .sortedBy { it.title.lowercase(Locale.ROOT) }
+        songs.groupBy { ArtistDisplayFormatter.artistGroupKey(it.artist) }
+            .map { (_, group) ->
+                val displayName = ArtistDisplayFormatter.preferredDisplayName(group.map { it.artist })
+                artist(folderId, displayName, group)
+            }
+            .sortedWith { a, b -> ArtistDisplayFormatter.naturalCompare(a.title, b.title) }
 
     /**
      * The Folders tab: every directory on the device holding any of [songs],
@@ -183,7 +190,10 @@ object LocalGroups {
                 if (path == null) return@mapNotNull null
                 folder(folderId, path, group)
             }
-            .sortedWith(compareBy<LocalGroup> { it.title.lowercase(Locale.ROOT) }.thenBy { it.subtitle })
+            .sortedWith(
+                Comparator<LocalGroup> { a, b -> ArtistDisplayFormatter.naturalCompare(a.title, b.title) }
+                    .thenComparator { a, b -> ArtistDisplayFormatter.naturalCompare(a.subtitle, b.subtitle) },
+            )
 
     /**
      * The grouping [browseId] names, rebuilt from [songs] — its own rows, as
@@ -212,9 +222,9 @@ object LocalGroups {
 
     private fun artist(folderId: String, name: String, songs: List<Song>) = LocalGroup(
         browseId = artistPageId(folderId, name),
-        title = name,
-        subtitle = "",
-        thumbnailUrl = null,
+        title = ArtistDisplayFormatter.cleanArtistName(name),
+        subtitle = if (songs.size == 1) "1 track" else "${songs.size} tracks",
+        thumbnailUrl = songs.firstNotNullOfOrNull { it.thumbnailUrl },
         type = BrowseType.OTHER,
         songs = songs.sortedByTitle(),
     )
@@ -257,7 +267,7 @@ fun Song.matchesSearch(query: String): Boolean =
 /** A device folder's running order, per the sort its top bar menu picked. */
 fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order) {
     LocalMusicSort.TITLE_ASC -> sortedByTitle()
-    LocalMusicSort.TITLE_DESC -> sortedWith(compareByDescending<Song> { it.title.lowercase(Locale.ROOT) })
+    LocalMusicSort.TITLE_DESC -> sortedWith { a, b -> ArtistDisplayFormatter.naturalCompare(b.title, a.title) }
     LocalMusicSort.DATE_ADDED -> sortedWith(
         compareByDescending<Song> { it.localDateAddedSeconds ?: Long.MIN_VALUE }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
@@ -269,7 +279,7 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order
 }
 
 private fun List<Song>.sortedByTitle(): List<Song> =
-    sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    sortedWith { a, b -> ArtistDisplayFormatter.naturalCompare(a.title, b.title) }
 
 /**
  * Release order for one tag-derived album: by the file's own track number,
@@ -280,7 +290,7 @@ fun List<Song>.sortedForAlbum(): List<Song> {
     if (none { it.trackNumber != null }) return this
     return sortedWith(
         compareBy<Song> { it.trackNumber ?: Int.MAX_VALUE }
-            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+            .thenComparator { a, b -> ArtistDisplayFormatter.naturalCompare(a.title, b.title) },
     )
 }
 

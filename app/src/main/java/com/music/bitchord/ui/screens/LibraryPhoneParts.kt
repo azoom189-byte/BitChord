@@ -89,6 +89,12 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.spotify_library_subtitle),
             SPOTIFY_BROWSE_ID,
         ).takeIf { spotifyConnected.isNotBlank() }?.copy(logo = Res.drawable.spotify_logo),
+        link(
+            stringResource(R.string.soundcloud),
+            stringResource(R.string.soundcloud_library_subtitle),
+            SOUNDCLOUD_BROWSE_ID,
+            Icons.Rounded.Cloud,
+        ),
     )
 }
 
@@ -134,6 +140,7 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
+const val SOUNDCLOUD_BROWSE_ID = "app:soundcloud"
 
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"

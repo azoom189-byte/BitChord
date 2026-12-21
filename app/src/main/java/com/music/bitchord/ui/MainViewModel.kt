@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX
+import com.music.bitchord.data.soundcloud.SoundCloudClient
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -111,6 +113,8 @@ import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.StreamChoice
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.data.LocalGroup
+import com.music.bitchord.data.DownloadSource
+import com.music.bitchord.data.DownloadSourceClassifier
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.matchesSearch
@@ -3036,6 +3040,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
+        if (browseId.startsWith(SOUNDCLOUD_PAGE_PREFIX)) {
+            openSoundCloudPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
         val resolved = browseTypeOf(browseId, type)
         _detailStack.value += DetailPage(
             browseId = browseId,
@@ -3306,6 +3314,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun openSoundCloudPage(
+        browseId: String,
+        title: String,
+        subtitle: String,
+        thumbnailUrl: String?,
+    ) {
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = BrowseType.PLAYLIST,
+        )
+        viewModelScope.launch {
+            val playlistId = browseId.removePrefix(SOUNDCLOUD_PAGE_PREFIX)
+            fun setSongs(songs: UiState<List<Song>>) {
+                _detailStack.value = _detailStack.value.map {
+                    if (it.browseId == browseId) it.copy(songs = songs) else it
+                }
+            }
+            val tracks = runCatching {
+                SoundCloudClient.tracks(playlistId) { soFar ->
+                    setSongs(UiState.Success(soFar.map { it.toSong() }))
+                }
+            }.getOrElse {
+                setSongs(UiState.Error(it.message ?: text(R.string.failed)))
+                return@launch
+            }
+            if (tracks.isEmpty()) {
+                setSongs(UiState.Error(text(R.string.soundcloud_empty_tracks)))
+            } else {
+                setSongs(UiState.Success(tracks.map { it.toSong() }))
+            }
+        }
+    }
+
     private fun SpotifyTrack.asPendingSong() = Song(
         videoId = SPOTIFY_PENDING_PREFIX + id,
         title = title,
@@ -3393,6 +3438,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 nonEmpty(downloadedPlaylist(browseId)) { text(R.string.downloaded_playlist_empty) }
             browseId == "local:downloads" ->
                 nonEmpty(Downloads.getDownloadedSongs(context)) { "No downloaded tracks" }
+            DownloadSource.fromBrowseId(browseId) != null -> {
+                val source = DownloadSource.fromBrowseId(browseId)!!
+                if (source == DownloadSource.LOCAL) {
+                    if (!LocalMediaRepository.hasStoragePermission(context)) {
+                        UiState.Error(text(R.string.storage_required_read))
+                    } else {
+                        nonEmpty(LocalMediaRepository.getLocalMusic(context)) { text(R.string.no_local_audio_found) }
+                    }
+                } else {
+                    val filtered = DownloadSourceClassifier.filterBySource(Downloads.getDownloadedSongs(context), source)
+                    nonEmpty(filtered) { text(R.string.source_no_downloads) }
+                }
+            }
             browseId == CACHE_FOLDER_BROWSE_ID -> cachedSongsState()
             browseId == "local:all" -> if (!LocalMediaRepository.hasStoragePermission(context)) {
                 UiState.Error(text(R.string.storage_required_read))

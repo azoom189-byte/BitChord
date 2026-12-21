@@ -132,6 +132,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.music.bitchord.auth.DiscordLoginScreen
+import com.music.bitchord.auth.SoundCloudLoginScreen
 import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
@@ -196,6 +197,7 @@ import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.libraryDeviceItems
+import com.music.bitchord.ui.screens.SOUNDCLOUD_BROWSE_ID
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
@@ -209,7 +211,12 @@ import com.music.bitchord.ui.screens.SourceEditorAlert
 import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
+import androidx.compose.material.icons.rounded.GridView
+import com.music.bitchord.data.DownloadSource
+import com.music.bitchord.ui.screens.SoundCloudLibraryScreen
+import com.music.bitchord.ui.screens.SourcesHubScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.LinkRequest
@@ -744,6 +751,7 @@ private fun BitChordApp(
     // after it.
     var showDiscordLogin by remember { mutableStateOf(false) }
     var showSpotifyLogin by remember { mutableStateOf(false) }
+    var showSoundCloudLogin by remember { mutableStateOf(false) }
     var discordDialog by remember { mutableStateOf<DiscordDialog?>(null) }
     var songActions by remember { mutableStateOf<Song?>(null) }
     var showLyricsOffset by remember { mutableStateOf(false) }
@@ -1311,11 +1319,13 @@ private fun BitChordApp(
     val moodsGridState = rememberLazyGridState()
     val searchListState = rememberLazyListState()
     val mixesListState = rememberLazyListState()
+    val sourcesListState = rememberLazyListState()
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
         TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
         TAB_RADIO -> mixesListState
         TAB_LIBRARY -> libraryListState
+        TAB_SOURCES -> sourcesListState
         else -> searchListState
     }
 
@@ -1433,18 +1443,20 @@ private fun BitChordApp(
     val exploreLabel = stringResource(R.string.explore)
     val libraryLabel = stringResource(R.string.library)
     val radioLabel = stringResource(R.string.radio)
+    val sourcesTabLabel = stringResource(R.string.sources_hub_tab)
     val searchLabel = stringResource(R.string.search)
     val historyLabel = stringResource(R.string.history)
     val replayLabel = stringResource(R.string.replay)
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
+    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, sourcesTabLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, BitChordIcons.Home),
             BottomTab(exploreLabel, BitChordIcons.TabExplore),
             BottomTab(radioLabel, BitChordIcons.TabRadio),
             BottomTab(libraryLabel, BitChordIcons.TabLibrary),
+            BottomTab(sourcesTabLabel, Icons.Rounded.GridView),
             BottomTab(searchLabel, BitChordIcons.TabSearch),
         )
     }
@@ -2339,6 +2351,10 @@ private fun BitChordApp(
         item.browseId?.let { id ->
             if (id == SPOTIFY_BROWSE_ID) {
                 navigator.push(AppRoute.Spotify)
+                return@let
+            }
+            if (id == SOUNDCLOUD_BROWSE_ID) {
+                navigator.push(AppRoute.SoundCloud)
                 return@let
             }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
@@ -3261,6 +3277,28 @@ private fun BitChordApp(
                                     onOpenTokenSetup = { showSpotifyCanvasAuth = true },
                                     contentPadding = listPadding,
                                 )
+                            } else if (pageRoute == AppRoute.SoundCloud) {
+                                SoundCloudLibraryScreen(
+                                    onOpenPlaylist = { playlist ->
+                                        viewModel.openDetail(
+                                            browseId = SOUNDCLOUD_PAGE_PREFIX + playlist.id,
+                                            title = playlist.title,
+                                            subtitle = playlist.creator ?: context.getString(R.string.soundcloud),
+                                            thumbnailUrl = playlist.artworkUrl,
+                                            type = BrowseType.PLAYLIST,
+                                        )
+                                    },
+                                    onPlayTrack = { song, list ->
+                                        val idx = list.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+                                        playFrom(
+                                            list,
+                                            idx,
+                                            QueueSource(context.getString(R.string.soundcloud), PlaybackSourceType.SEARCH),
+                                        )
+                                    },
+                                    onOpenLogin = { showSoundCloudLogin = true },
+                                    contentPadding = listPadding,
+                                )
                             } else if (pageRoute == AppRoute.Discord) {
                                 DiscordScreen(
                                     song = player.song,
@@ -3289,6 +3327,7 @@ private fun BitChordApp(
                                     onOpenResonanceLogin = { showResonanceLogin = true },
                                     onOpenDiscord = { navigator.push(AppRoute.Discord) },
                                     onOpenSpotify = { navigator.push(AppRoute.Spotify) },
+                                    onOpenSoundCloud = { navigator.push(AppRoute.SoundCloud) },
                                     contentPadding = listPadding,
                                 )
                             } else if (pageRoute == AppRoute.Sources) {
@@ -3936,6 +3975,24 @@ private fun BitChordApp(
                                         )
                                     },
                                 )
+                                TAB_SOURCES -> SourcesHubScreen(
+                                    listState = sourcesListState,
+                                    onOpenSourceDownloads = { source, title ->
+                                        if (source == DownloadSource.LOCAL && !LocalMediaRepository.hasStoragePermission(context)) {
+                                            mediaPermissionLauncher.launch(mediaPermission)
+                                        }
+                                        viewModel.openDetail(
+                                            browseId = source.browseId,
+                                            title = title,
+                                            subtitle = context.getString(R.string.downloaded_songs),
+                                            thumbnailUrl = null,
+                                            type = BrowseType.PLAYLIST,
+                                        )
+                                    },
+                                    onOpenSoundCloudOnline = { navigator.push(AppRoute.SoundCloud) },
+                                    onOpenSpotifyOnline = { navigator.push(AppRoute.Spotify) },
+                                    contentPadding = listPadding,
+                                )
                                 TAB_RADIO -> MixesScreen(
                                     title = radioLabel,
                                     state = mixesState,
@@ -4084,6 +4141,7 @@ private fun BitChordApp(
                     FrostedTopBar(
                         title = when (route) {
                             AppRoute.Spotify -> stringResource(R.string.spotify)
+                            AppRoute.SoundCloud -> stringResource(R.string.soundcloud)
                             AppRoute.Downloads -> stringResource(R.string.downloads)
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
@@ -6248,6 +6306,44 @@ private fun BitChordApp(
             }
         }
 
+        if (showSoundCloudLogin) {
+            BackHandler { showSoundCloudLogin = false }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { showSoundCloudLogin = false }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.soundcloud_sign_in),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    SoundCloudLoginScreen(
+                        modifier = Modifier.navigationBarsPadding(),
+                        onConnected = { token ->
+                            AppSettings.setSoundcloudOauthToken(token)
+                            showSoundCloudLogin = false
+                        },
+                    )
+                }
+            }
+        }
+
         if (showSpotifyCanvasAuth) {
             BackHandler { showSpotifyCanvasAuth = false }
             SpotifyCanvasAuthScreen(
@@ -6744,7 +6840,8 @@ private const val TAB_HOME = 0
 private const val TAB_EXPLORE = 1
 private const val TAB_RADIO = 2
 private const val TAB_LIBRARY = 3
-private const val TAB_SEARCH = 4
+private const val TAB_SOURCES = 4
+private const val TAB_SEARCH = 5
 
 /**
  * Smoothly scroll a LazyList back to the top with eased deceleration.

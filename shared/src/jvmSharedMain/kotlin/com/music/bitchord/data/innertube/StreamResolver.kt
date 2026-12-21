@@ -5,6 +5,8 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YouTubeAddressFamily
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.NerdStats
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_TRACK_PREFIX
+import com.music.bitchord.data.soundcloud.SoundCloudClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -284,6 +286,13 @@ object StreamResolver {
         recent[videoId]
             ?.takeIf { MonotonicClock.nowMs() - it.at < URL_TTL_MS }
             ?.let { return it.url }
+
+        if (videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX)) {
+            val trackId = videoId.removePrefix(SOUNDCLOUD_TRACK_PREFIX)
+            val url = SoundCloudClient.resolveStreamUrl(trackId)
+            remember(videoId, url)
+            return url
+        }
 
         // A verdict, not a failure: asking again cannot change the answer, so
         // every caller after the first is told so without a request being sent.
