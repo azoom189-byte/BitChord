@@ -16,6 +16,8 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_TRACK_PREFIX
+import com.music.bitchord.data.soundcloud.SoundCloudClient
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
@@ -1500,6 +1502,9 @@ object Downloads {
      *   a mid-download refusal and has to ask for the same rung it started on.
      */
     private suspend fun routeFor(context: Context, track: Song, quality: DownloadQuality): Route {
+        if (track.videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX)) {
+            return soundCloudRoute(track.videoId.removePrefix(SOUNDCLOUD_TRACK_PREFIX))
+        }
         val row = SourceRegistry.parseTrackKey(track.videoId)
         row?.let { (configId, trackId) ->
             fromRow(track, configId, trackId, quality)?.let { kept ->
@@ -1525,6 +1530,75 @@ object Downloads {
             downloadFormat = youtubeDownloadBadge(stream.downloadExtension, stream.kbps),
             write = { sink, onProgress ->
                 Downloader.fetch(track.videoId, stream, quality.maxKbps, requireM4a, sink, onProgress)
+            },
+        )
+    }
+
+    /** Resolves and downloads a SoundCloud track (`sc:<id>`) directly from SoundCloud's CDN. */
+    private suspend fun soundCloudRoute(trackId: String): Route {
+        val sc = SoundCloudClient.resolveDownloadStream(trackId)
+        val isMp3 = sc.mimeType.contains("mpeg", ignoreCase = true)
+        val isOgg = sc.mimeType.contains("ogg", ignoreCase = true)
+        val probe = Downloader.probe(sc.url, emptyMap(), statedCodec = if (isMp3) "mp3" else null)
+
+        if (probe is Downloader.Probe.File) {
+            return Route(
+                extension = probe.container.extension,
+                mimeType = probe.container.mimeType,
+                describe = "SoundCloud ${probe.container.extension.uppercase()}",
+                downloadFormat = probe.container.extension.uppercase(),
+                write = { sink, onProgress ->
+                    Downloader.fetchDirect(sc.url, emptyMap(), sink, onProgress)
+                },
+            )
+        }
+
+        if (probe is Downloader.Probe.Manifest || sc.isHls) {
+            if (isMp3) {
+                return Route(
+                    extension = "mp3",
+                    mimeType = "audio/mpeg",
+                    describe = "SoundCloud MP3 (HLS)",
+                    downloadFormat = "MP3",
+                    write = { sink, onProgress ->
+                        Downloader.fetchHlsSegments(sc.url, emptyMap(), sink, onProgress)
+                    },
+                )
+            }
+            if (!AppSettings.exportDownloads.value) {
+                return Route(
+                    extension = "m3u8",
+                    mimeType = "application/vnd.apple.mpegurl",
+                    describe = "SoundCloud HLS",
+                    downloadFormat = offlinePackageBadge(dash = false),
+                    offlineHls = Manifest(sc.url, emptyMap(), dash = false),
+                    write = { sink, onProgress ->
+                        Downloader.fetchDirect(sc.url, emptyMap(), sink, onProgress)
+                    },
+                )
+            }
+            val ext = if (isOgg) "ogg" else "mp3"
+            val mime = if (isOgg) "audio/ogg" else "audio/mpeg"
+            return Route(
+                extension = ext,
+                mimeType = mime,
+                describe = "SoundCloud ${ext.uppercase()} (HLS)",
+                downloadFormat = ext.uppercase(),
+                write = { sink, onProgress ->
+                    Downloader.fetchHlsSegments(sc.url, emptyMap(), sink, onProgress)
+                },
+            )
+        }
+
+        val ext = if (isOgg) "ogg" else "mp3"
+        val mime = if (isOgg) "audio/ogg" else "audio/mpeg"
+        return Route(
+            extension = ext,
+            mimeType = mime,
+            describe = "SoundCloud ${ext.uppercase()}",
+            downloadFormat = ext.uppercase(),
+            write = { sink, onProgress ->
+                Downloader.fetchDirect(sc.url, emptyMap(), sink, onProgress)
             },
         )
     }

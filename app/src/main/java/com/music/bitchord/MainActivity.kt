@@ -340,7 +340,10 @@ import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.ui.screens.MoodGridPage
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_TRACK_PREFIX
 import com.music.bitchord.ui.player.NowPlayingScreen
+import com.music.bitchord.ui.player.PlayerAtmosphereOverlay
+import com.music.bitchord.ui.player.PlayerReactionEvent
 import com.music.bitchord.ui.player.QueueAutoMixPill
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
@@ -1075,9 +1078,17 @@ private fun BitChordApp(
     val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
     val offlinePlaylists by OfflinePlaylists.playlists.collectAsStateWithLifecycle()
     val offlinePlaylistGroups = remember(offlinePlaylists) { offlinePlaylists.map { it.toGroup() } }
+    val soundCloudToken by AppSettings.soundcloudOauthToken.collectAsStateWithLifecycle()
+    LaunchedEffect(soundCloudToken) {
+        if (soundCloudToken.isNotBlank()) viewModel.syncSoundCloudLikes()
+    }
+    var playerReaction by remember { mutableStateOf<PlayerReactionEvent?>(null) }
+
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
+        val isSoundCloudSignedIn = song.videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX) && soundCloudToken.isNotBlank()
         when {
+            isSoundCloudSignedIn -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
             // Device files and downloaded non-YouTube sources use the offline liked list.
             song.usesDeviceLikes(signedIn) ->
                 if (uri != null && uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
@@ -1085,8 +1096,25 @@ private fun BitChordApp(
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        // YouTube downloads retain their account identity.
-        if (song.usesDeviceLikes(signedIn)) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        val wasLiked = likeStatusOf(song) == LikeStatus.LIKE
+        val isSoundCloud = song.videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX)
+        val sourceLabel = when {
+            isSoundCloud && soundCloudToken.isNotBlank() -> "SoundCloud"
+            !song.usesDeviceLikes(signedIn) -> "YouTube Music"
+            else -> "المكتبة"
+        }
+        when {
+            isSoundCloud && soundCloudToken.isNotBlank() -> viewModel.toggleLike(song.videoId)
+            // YouTube downloads retain their account identity.
+            song.usesDeviceLikes(signedIn) -> OfflinePlaylists.toggleLike(song)
+            else -> viewModel.toggleLike(song.videoId)
+        }
+        playerReaction = PlayerReactionEvent(
+            id = System.nanoTime(),
+            song = song,
+            liked = !wasLiked,
+            sourceLabel = sourceLabel,
+        )
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -2711,6 +2739,7 @@ private fun BitChordApp(
                         it.memberId == playback.startedBy
                     }?.displayName?.takeIf(String::isNotBlank)
             }
+        Box(Modifier.fillMaxSize()) {
         NowPlayingScreen(
             song = displayedSong,
             playedBy = playedBy,
@@ -3024,6 +3053,12 @@ private fun BitChordApp(
                 }
             },
         )
+        PlayerAtmosphereOverlay(
+            song = displayedSong,
+            isPlaying = player.isPlaying,
+            reactionEvent = playerReaction,
+        )
+        }
     }
 
     // One step back, from anywhere: the page on top of the stack, then a mood

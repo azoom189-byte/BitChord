@@ -211,6 +211,78 @@ object Downloader {
     }
 
     /**
+     * Fetches an unencrypted HLS audio playlist (such as SoundCloud MP3 HLS) and
+     * concatenates its segments sequentially into [sink].
+     */
+    suspend fun fetchHlsSegments(
+        url: String,
+        headers: Map<String, String>,
+        sink: OutputStream,
+        onProgress: (written: Long, total: Long) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        fun getText(target: String): String {
+            val req = Request.Builder().url(target)
+                .apply { headers.forEach { (name, value) -> header(name, value) } }
+                .build()
+            return Http.client.newCall(req).execute().use { res ->
+                if (res.code !in 200..299) error("HLS playlist failed (HTTP ${res.code})")
+                res.body?.string() ?: error("Empty HLS playlist")
+            }
+        }
+
+        var playlistUrl = url
+        var playlistText = getText(playlistUrl)
+        // Follow master playlist variant if needed
+        if (playlistText.contains("#EXT-X-STREAM-INF")) {
+            val base = playlistUrl.toHttpUrlOrNull() ?: error("Invalid HLS URL")
+            val variantRef = playlistText.lineSequence()
+                .map(String::trim)
+                .firstOrNull { it.isNotEmpty() && !it.startsWith('#') }
+                ?: error("Empty HLS master playlist")
+            playlistUrl = base.resolve(variantRef)?.toString() ?: error("Invalid HLS variant URL")
+            playlistText = getText(playlistUrl)
+        }
+        if (playlistText.contains("#EXT-X-KEY:") && !playlistText.contains("METHOD=NONE")) {
+            error("Encrypted HLS stream cannot be downloaded")
+        }
+
+        val base = playlistUrl.toHttpUrlOrNull() ?: error("Invalid HLS media URL")
+        val segments = playlistText.lineSequence()
+            .map(String::trim)
+            .filter { it.isNotEmpty() && !it.startsWith('#') }
+            .map { base.resolve(it)?.toString() ?: error("Invalid HLS segment URL") }
+            .toList()
+        if (segments.isEmpty()) error("HLS playlist contains no audio segments")
+
+        val buffer = ByteArray(BUFFER_BYTES)
+        var totalWritten = 0L
+        val totalSegments = segments.size.toLong()
+
+        for ((index, segUrl) in segments.withIndex()) {
+            coroutineContext.ensureActive()
+            val req = Request.Builder().url(segUrl)
+                .apply { headers.forEach { (name, value) -> header(name, value) } }
+                .build()
+            Http.client.newCall(req).execute().use { res ->
+                if (res.code !in 200..299) error("HLS segment failed (HTTP ${res.code})")
+                val source = res.body?.byteStream() ?: error("Empty HLS segment")
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val read = source.read(buffer)
+                    if (read == -1) break
+                    sink.write(buffer, 0, read)
+                    totalWritten += read
+                }
+            }
+            onProgress(index + 1L, totalSegments)
+        }
+        sink.flush()
+        if (totalWritten == 0L) error("HLS download produced no audio bytes")
+        Log.d(TAG, "fetched ${totalWritten}B across ${segments.size} HLS segments")
+        totalWritten
+    }
+
+    /**
      * A container a source's file can be kept in, named for what its opening
      * bytes say rather than for what the source called it.
      *

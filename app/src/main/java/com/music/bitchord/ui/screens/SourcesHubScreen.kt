@@ -56,6 +56,11 @@ import com.music.bitchord.R
 import com.music.bitchord.data.DownloadSource
 import com.music.bitchord.data.DownloadSourceClassifier
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_TRACK_PREFIX
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.data.stats.ReplayPeriod
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -123,6 +128,24 @@ fun SourcesHubScreen(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    var totalMinutes by remember { mutableStateOf(0L) }
+    var scPlays by remember { mutableStateOf(0) }
+    var ytPlays by remember { mutableStateOf(0) }
+    var totalPlays by remember { mutableStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val summary = runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+            if (summary != null) {
+                totalMinutes = summary.totalMs / 60_000L
+                totalPlays = summary.totalPlays
+                scPlays = summary.songs.filter { it.song.videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX) }.sumOf { it.plays }
+                ytPlays = summary.songs.filterNot {
+                    it.song.videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX) || it.song.videoId.startsWith("local:")
+                }.sumOf { it.plays }
+            }
+        }
+    }
     var counts by remember { mutableStateOf<Map<DownloadSource, Int>>(emptyMap()) }
 
     LaunchedEffect(savedDownloads) {
@@ -156,6 +179,40 @@ fun SourcesHubScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        if (totalPlays > 0) {
+            item {
+                val hours = totalMinutes / 60L
+                val mins = totalMinutes % 60L
+                val timeLabel = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .border(
+                            width = 0.8.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "إحصائيات استماعك · $timeLabel",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "إجمالي التشغيل: $totalPlays · SoundCloud: $scPlays · YouTube Music: $ytPlays",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 

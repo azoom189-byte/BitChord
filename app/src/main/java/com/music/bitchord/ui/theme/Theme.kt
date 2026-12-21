@@ -18,7 +18,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
+import android.graphics.Typeface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppFont
+import com.music.bitchord.data.settings.AppSettings
+import java.io.File
 
 // Apple Music's signature red. No longer the primary accent, but kept for the
 // spots (Replay's rank badge) that want that specific red regardless of theme.
@@ -170,13 +176,29 @@ fun BitChordTheme(
     content: @Composable () -> Unit,
 ) {
     val isPersian = LocalConfiguration.current.locales.get(0)?.language == "fa"
+    val customFontPath by AppSettings.customFontPath.collectAsStateWithLifecycle()
+    val customFamily = remember(customFontPath) {
+        if (customFontPath.isBlank()) {
+            null
+        } else {
+            runCatching {
+                val file = File(customFontPath)
+                if (file.exists() && file.length() > 0L) {
+                    FontFamily(Typeface.createFromFile(file))
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
+    }
+    val baseTypography = when {
+        isPersian -> VazirmatnTypography
+        font == AppFont.LEGACY -> LegacyTypography
+        else -> BitChordTypography
+    }
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = when {
-            isPersian -> VazirmatnTypography
-            font == AppFont.LEGACY -> LegacyTypography
-            else -> BitChordTypography
-        },
+        typography = if (customFamily != null) baseTypography.withFamily(customFamily) else baseTypography,
         content = content,
     )
 }

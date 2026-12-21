@@ -146,6 +146,8 @@ enum class ThemeMode(val label: String) {
  */
 enum class AppFont { DEFAULT, LEGACY }
 
+enum class PlayerQuoteMode { OFF, EVERY_SONG, ON_INTERACTION, PERIODIC }
+
 /**
  * Which of the equaliser's two tabs is driving the sound.
  *
@@ -497,6 +499,11 @@ object AppSettings {
     val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
+    val customFontPath = MutableStateFlow("")
+    val customFontName = MutableStateFlow("")
+    val playerQuoteMode = MutableStateFlow(PlayerQuoteMode.EVERY_SONG)
+    val playerCustomQuotes = MutableStateFlow("")
+    val playerReactionsEnabled = MutableStateFlow(true)
 
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
@@ -1270,6 +1277,13 @@ object AppSettings {
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
+        customFontPath.value = prefs.getString(KEY_CUSTOM_FONT_PATH, "") ?: ""
+        customFontName.value = prefs.getString(KEY_CUSTOM_FONT_NAME, "") ?: ""
+        playerQuoteMode.value = runCatching {
+            PlayerQuoteMode.valueOf(prefs.getString(KEY_PLAYER_QUOTE_MODE, null) ?: PlayerQuoteMode.EVERY_SONG.name)
+        }.getOrDefault(PlayerQuoteMode.EVERY_SONG)
+        playerCustomQuotes.value = prefs.getString(KEY_PLAYER_CUSTOM_QUOTES, "") ?: ""
+        playerReactionsEnabled.value = prefs.getBoolean(KEY_PLAYER_REACTIONS_ENABLED, true)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         autoPlayOnBluetoothConnection.value = prefs.getBoolean(KEY_AUTO_PLAY_ON_BLUETOOTH_CONNECTION, false)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
@@ -1767,6 +1781,39 @@ object AppSettings {
     fun setAppFont(value: AppFont) {
         appFont.value = value
         prefs.edit().putString(KEY_APP_FONT, value.name).apply()
+    }
+
+    fun setCustomFont(path: String, name: String) {
+        customFontPath.value = path
+        customFontName.value = name
+        prefs.edit()
+            .putString(KEY_CUSTOM_FONT_PATH, path)
+            .putString(KEY_CUSTOM_FONT_NAME, name)
+            .apply()
+    }
+
+    fun clearCustomFont() {
+        customFontPath.value = ""
+        customFontName.value = ""
+        prefs.edit()
+            .remove(KEY_CUSTOM_FONT_PATH)
+            .remove(KEY_CUSTOM_FONT_NAME)
+            .apply()
+    }
+
+    fun setPlayerQuoteMode(value: PlayerQuoteMode) {
+        playerQuoteMode.value = value
+        prefs.edit().putString(KEY_PLAYER_QUOTE_MODE, value.name).apply()
+    }
+
+    fun setPlayerCustomQuotes(value: String) {
+        playerCustomQuotes.value = value
+        prefs.edit().putString(KEY_PLAYER_CUSTOM_QUOTES, value).apply()
+    }
+
+    fun setPlayerReactionsEnabled(value: Boolean) {
+        playerReactionsEnabled.value = value
+        prefs.edit().putBoolean(KEY_PLAYER_REACTIONS_ENABLED, value).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -2760,6 +2807,11 @@ object AppSettings {
     private const val KEY_KARAOKE_OTHER = "karaoke_other_level"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
+    private const val KEY_CUSTOM_FONT_PATH = "custom_font_path"
+    private const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
+    private const val KEY_PLAYER_QUOTE_MODE = "player_quote_mode"
+    private const val KEY_PLAYER_CUSTOM_QUOTES = "player_custom_quotes"
+    private const val KEY_PLAYER_REACTIONS_ENABLED = "player_reactions_enabled"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_AUTO_PLAY_ON_BLUETOOTH_CONNECTION = "auto_play_on_bluetooth_connection"
     private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

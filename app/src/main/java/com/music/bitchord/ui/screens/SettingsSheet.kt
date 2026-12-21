@@ -12,6 +12,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import android.graphics.Typeface
+import android.provider.OpenableColumns
+import androidx.compose.material3.FilterChip
+import com.music.bitchord.data.settings.PlayerQuoteMode
+import com.music.bitchord.ui.player.PlayerQuoteDeck
+import java.io.File
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -1240,14 +1246,49 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            val customFontName by AppSettings.customFontName.collectAsStateWithLifecycle()
+            val playerQuotesRaw by AppSettings.playerCustomQuotes.collectAsStateWithLifecycle()
+            val playerQuoteMode by AppSettings.playerQuoteMode.collectAsStateWithLifecycle()
+            val playerReactions by AppSettings.playerReactionsEnabled.collectAsStateWithLifecycle()
+            var showQuotesDialog by remember { mutableStateOf(false) }
+
             val fontTitle = stringResource(R.string.font)
-            row(fontTitle, "typeface", "sf pro", "legacy") {
+            row(fontTitle, "typeface", "sf pro", "legacy", "ttf", "custom") {
                 SettingsRow(
                     icon = SfIcons.Font,
                     title = fontTitle,
-                    subtitle = appFont.description(),
-                    value = appFont.localizedLabel(),
+                    subtitle = if (customFontName.isNotBlank()) "خط مخصص: $customFontName" else appFont.description(),
+                    value = if (customFontName.isNotBlank()) "TTF" else appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
+                )
+            }
+            val quotesCount = remember(playerQuotesRaw) { PlayerQuoteDeck.parseQuotes(playerQuotesRaw).size }
+            row("عبارات المشغّل والتفاعلات", "quotes", "poetry", "شعر", "عبارات", "reactions") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = "عبارات المشغّل والتفاعلات",
+                    subtitle = if (quotesCount > 0) "$quotesCount عبارة جاهزة للتنويع أثناء الاستماع" else "أضف أبيات شعر أو عبارات تظهر بهدوء مع الأغاني",
+                    value = when (playerQuoteMode) {
+                        PlayerQuoteMode.OFF -> "إيقاف"
+                        PlayerQuoteMode.EVERY_SONG -> "كل أغنية"
+                        PlayerQuoteMode.ON_INTERACTION -> "عند التفاعل"
+                        PlayerQuoteMode.PERIODIC -> "تبديل تلقائي"
+                    },
+                    onClick = { showQuotesDialog = true },
+                )
+            }
+            if (showQuotesDialog) {
+                PlayerQuotesEditorDialog(
+                    initialText = playerQuotesRaw,
+                    initialMode = playerQuoteMode,
+                    initialReactions = playerReactions,
+                    onDismiss = { showQuotesDialog = false },
+                    onSave = { text, mode, reactions ->
+                        AppSettings.setPlayerCustomQuotes(text)
+                        AppSettings.setPlayerQuoteMode(mode)
+                        AppSettings.setPlayerReactionsEnabled(reactions)
+                        showQuotesDialog = false
+                    },
                 )
             }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
@@ -3330,6 +3371,29 @@ fun SettingsChoicePage(
 
             SettingsChoiceKind.FONT -> {
                 val selected by AppSettings.appFont.collectAsStateWithLifecycle()
+                val customFontName by AppSettings.customFontName.collectAsStateWithLifecycle()
+                val customFontPath by AppSettings.customFontPath.collectAsStateWithLifecycle()
+                val ctx = LocalContext.current
+                val fontPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri: Uri? ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    runCatching {
+                        val dest = File(ctx.filesDir, "custom_app_font.ttf")
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("تعذّر قراءة ملف الخط")
+                        // Validate the TTF/OTF file before applying
+                        Typeface.createFromFile(dest)
+                        val displayName = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        } ?: "Custom Font.ttf"
+                        AppSettings.setCustomFont(dest.absolutePath, displayName)
+                        Toast.makeText(ctx, "تم تفعيل الخط: $displayName", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(ctx, "الملف المختار ليس خط TTF/OTF صالحاً", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 ChoiceGroup(
                     options = AppFont.entries,
                     selected = selected,
@@ -3337,8 +3401,39 @@ fun SettingsChoicePage(
                     detail = { it.description() },
                     footer = stringResource(R.string.font_footer),
                 ) { font ->
+                    AppSettings.clearCustomFont()
                     AppSettings.setAppFont(font)
                     onChosen()
+                }
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup(
+                    header = "خط مخصص (TTF / OTF)",
+                    footer = "اختر أي ملف خط .ttf أو .otf من جهازك لتطبيقه فوراً على كامل التطبيق.",
+                    topSpacing = 0.dp,
+                ) {
+                    SettingsRow(
+                        icon = SfIcons.Font,
+                        title = "اختيار ملف خط (.ttf)",
+                        subtitle = if (customFontName.isNotBlank()) "المُفعّل حالياً: $customFontName" else "يدعم الخطوط العربية والإنجليزية",
+                        onClick = { fontPicker.launch(arrayOf("*/*")) },
+                    )
+                    if (customFontPath.isNotBlank()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = ROW_INSET),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                        SettingsRow(
+                            icon = Icons.Rounded.DeleteSweep,
+                            title = "استعادة الخط الافتراضي",
+                            subtitle = "إزالة الخط المخصص والرجوع لخط التطبيق الأساسي",
+                            onClick = {
+                                runCatching { File(customFontPath).delete() }
+                                AppSettings.clearCustomFont()
+                                Toast.makeText(ctx, "تمت استعادة الخط الافتراضي", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -3416,4 +3511,93 @@ internal fun <T> ChoiceGroup(
             }
         }
     }
+}
+
+
+@Composable
+private fun PlayerQuotesEditorDialog(
+    initialText: String,
+    initialMode: PlayerQuoteMode,
+    initialReactions: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, PlayerQuoteMode, Boolean) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+    var mode by remember { mutableStateOf(initialMode) }
+    var reactions by remember { mutableStateOf(initialReactions) }
+    val count = remember(text) { PlayerQuoteDeck.parseQuotes(text).size }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("عبارات المشغّل والتفاعلات") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("التفاعلات الراقية وإحصائيات الفنان", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "نبضة ألوان الغلاف + تأكيد مزامنة اللايك + عداد الاستماع",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IosSwitch(checked = reactions, onCheckedChange = { reactions = it })
+                }
+
+                Text("توقيت ظهور العبارات:", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val modes = listOf(
+                        PlayerQuoteMode.EVERY_SONG to "كل أغنية",
+                        PlayerQuoteMode.ON_INTERACTION to "عند التفاعل",
+                        PlayerQuoteMode.PERIODIC to "تبديل تلقائي",
+                        PlayerQuoteMode.OFF to "إيقاف",
+                    )
+                    for ((m, label) in modes) {
+                        FilterChip(
+                            selected = mode == m,
+                            onClick = { mode = m },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 260.dp),
+                    label = { Text("أبيات شعر أو عبارات (كل سطر عبارة)") },
+                    placeholder = { Text("الصق هنا أي عدد من الأبيات أو الجمل — حتى 2000+ كلمة — وسينوّع التطبيق بينها بدون تكرار...") },
+                )
+                Text(
+                    text = if (count > 0) "تم رصد $count عبارة مستقلة جاهزة للتنويع" else "لم تتم إضافة عبارات بعد",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text, mode, reactions) }) {
+                Text("حفظ")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إلغاء")
+            }
+        },
+    )
 }

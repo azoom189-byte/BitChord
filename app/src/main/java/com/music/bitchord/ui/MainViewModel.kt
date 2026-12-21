@@ -31,6 +31,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
 import com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_TRACK_PREFIX
 import com.music.bitchord.data.soundcloud.SoundCloudClient
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
@@ -754,7 +755,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * on a round trip before the heart fills reads as the tap not having
      * registered, and people tap again.
      */
+    /** Seeds [LikeState] with tracks currently liked in the signed-in SoundCloud account. */
+    fun syncSoundCloudLikes() {
+        if (AppSettings.soundcloudOauthToken.value.isBlank()) return
+        viewModelScope.launch {
+            runCatching { SoundCloudClient.likedTrackIds() }.onSuccess { ids ->
+                ids.forEach { id -> LikeState.rememberStated(id, LikeStatus.LIKE) }
+            }
+        }
+    }
+
     fun setLike(videoId: String, status: LikeStatus) {
+        if (videoId.startsWith(SOUNDCLOUD_TRACK_PREFIX)) {
+            if (AppSettings.soundcloudOauthToken.value.isBlank()) return
+            val previous = likeStatusOf(videoId)
+            if (previous == status) return
+            LikeState.set(videoId, status)
+            com.music.bitchord.connect.LanConnect.announceLike(videoId, status)
+            viewModelScope.launch {
+                val trackId = videoId.removePrefix(SOUNDCLOUD_TRACK_PREFIX)
+                runCatching { SoundCloudClient.setTrackLike(trackId, status == LikeStatus.LIKE) }
+                    .onFailure {
+                        LikeState.set(videoId, previous)
+                        com.music.bitchord.connect.LanConnect.announceLike(videoId, previous)
+                    }
+            }
+            return
+        }
         if (!requireSignIn()) return
         val previous = likeStatusOf(videoId)
         if (previous == status) return
