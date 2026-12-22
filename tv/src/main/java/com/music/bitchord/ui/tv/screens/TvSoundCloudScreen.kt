@@ -217,8 +217,7 @@ fun TvSoundCloudScreen(
 
     if (showWebLogin) {
         SoundCloudLoginScreen(
-            onBack = { showWebLogin = false },
-            onSignedIn = { token ->
+            onConnected = { token ->
                 AppSettings.setSoundcloudOauthToken(token)
                 showWebLogin = false
                 Toast.makeText(context, "تم تسجيل الدخول في SoundCloud", Toast.LENGTH_SHORT).show()
