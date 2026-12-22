@@ -78,7 +78,10 @@ import com.music.bitchord.ui.tv.screens.TvExploreScreen
 import com.music.bitchord.ui.tv.screens.TvHomeScreen
 import com.music.bitchord.ui.tv.screens.TvLibraryScreen
 import com.music.bitchord.ui.tv.screens.TvSearchScreen
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.player.PlayerAtmosphereOverlay
 import com.music.bitchord.ui.tv.screens.TvSettingsScreen
+import com.music.bitchord.ui.tv.screens.TvSoundCloudScreen
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvThemeColors
 import kotlinx.coroutines.delay
@@ -87,6 +90,7 @@ import kotlinx.coroutines.delay
 enum class TvDestination(val label: String) {
     HOME("Home"),
     EXPLORE("Explore"),
+    SOUNDCLOUD("SoundCloud"),
     LIBRARY("Library"),
     SEARCH("Search"),
     SETTINGS("Settings"),
@@ -184,6 +188,10 @@ fun TvApp(
             TvSettings.wipeAllPins()
         }
     }
+    val soundCloudToken by AppSettings.soundcloudOauthToken.collectAsState()
+    LaunchedEffect(soundCloudToken) {
+        if (soundCloudToken.isNotBlank()) viewModel.syncSoundCloudLikes()
+    }
 
 
     Box(
@@ -231,6 +239,13 @@ fun TvApp(
                                 playerState = playerState,
                                 onBack = { isNowPlayingOpen = false },
                             )
+                            playerState.song?.let { activeSong ->
+                                PlayerAtmosphereOverlay(
+                                    song = activeSong,
+                                    isPlaying = playerState.isPlaying,
+                                    reactionEvent = null,
+                                )
+                            }
                         }
                     }
                 }
@@ -449,6 +464,11 @@ private fun TvMainShell(
                                 onNavigateToDetail = openDetail,
                                 onNavigateToNowPlaying = openNowPlaying,
                             )
+                            TvDestination.SOUNDCLOUD -> TvSoundCloudScreen(
+                                mediaController = mediaController,
+                                onNavigateToDetail = openDetail,
+                                onNavigateToNowPlaying = openNowPlaying,
+                            )
                             TvDestination.LIBRARY -> TvLibraryScreen(
                                 viewModel = viewModel,
                                 mediaController = mediaController,
@@ -584,7 +604,7 @@ private fun TvTopBar(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(TvDestination.HOME, TvDestination.EXPLORE, TvDestination.LIBRARY).forEach { tab ->
+            listOf(TvDestination.HOME, TvDestination.EXPLORE, TvDestination.SOUNDCLOUD, TvDestination.LIBRARY).forEach { tab ->
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
                 LaunchedEffect(focused) {

@@ -26,6 +26,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.graphics.Typeface
+import android.os.Environment
+import android.widget.Toast
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import com.music.bitchord.data.settings.PlayerQuoteMode
+import com.music.bitchord.ui.player.PlayerQuoteDeck
+import java.io.File
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.settings.AppSettings
@@ -51,7 +65,7 @@ import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 
 // Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
-private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About }
+private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About, CustomFont, PlayerQuotes }
 
 private const val DefaultBlurb = "Playback, sound and display preferences for BitChord on this TV."
 
@@ -91,6 +105,12 @@ fun TvSettingsScreen(
     val refreshRate by TvRefreshRateController.preference.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
+    val customFontName by AppSettings.customFontName.collectAsState()
+    val playerQuotesRaw by AppSettings.playerCustomQuotes.collectAsState()
+    val playerQuoteMode by AppSettings.playerQuoteMode.collectAsState()
+    val playerReactions by AppSettings.playerReactionsEnabled.collectAsState()
+    val scToken by AppSettings.soundcloudOauthToken.collectAsState()
+    val context = LocalContext.current
 
     var blurb by remember { mutableStateOf(DefaultBlurb) }
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
@@ -329,6 +349,45 @@ fun TvSettingsScreen(
                 )
             }
 
+            item { TvListHeader("Personalization & SoundCloud") }
+            item {
+                TvListRow(
+                    title = "Custom Font (.ttf / .otf)",
+                    value = if (customFontName.isNotBlank()) customFontName else "Default",
+                    onFocused = { blurb = "اختر أي ملف خط .ttf أو .otf من مجلد Download أو الفلاشة لتطبيقه على كامل التطبيق." },
+                    onClick = { sheet = SettingsSheet.CustomFont },
+                )
+            }
+            item {
+                val count = remember(playerQuotesRaw) { PlayerQuoteDeck.parseQuotes(playerQuotesRaw).size }
+                val modeLabel = when (playerQuoteMode) {
+                    PlayerQuoteMode.OFF -> "إيقاف"
+                    PlayerQuoteMode.EVERY_SONG -> "كل أغنية"
+                    PlayerQuoteMode.ON_INTERACTION -> "عند التفاعل"
+                    PlayerQuoteMode.PERIODIC -> "تبديل تلقائي"
+                }
+                TvListRow(
+                    title = "عبارات المشغّل والتفاعلات",
+                    value = if (count > 0) "$modeLabel ($count)" else modeLabel,
+                    onFocused = { blurb = "أضف أبيات شعر أو استوردها من ملف نصي .txt في Download لتظهر بهدوء مع الأغاني." },
+                    onClick = { sheet = SettingsSheet.PlayerQuotes },
+                )
+            }
+            if (scToken.isNotBlank()) {
+                item {
+                    TvListRow(
+                        title = "SoundCloud",
+                        value = "تسجيل خروج",
+                        destructive = true,
+                        onFocused = { blurb = "حساب SoundCloud مربوط حالياً. اضغط لتسجيل الخروج." },
+                        onClick = {
+                            AppSettings.setSoundcloudOauthToken("")
+                            Toast.makeText(context, "تم تسجيل الخروج من SoundCloud", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
+
             item { TvListHeader("Connections") }
             item {
                 TvListRow(
@@ -375,8 +434,194 @@ fun TvSettingsScreen(
         SettingsSheet.LyricsSources -> TvLyricsSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Update -> update?.let { TvUpdateDialog(update = it, onDismiss = { sheet = null }) }
         SettingsSheet.About -> TvAboutDialog(onDismiss = { sheet = null })
+        SettingsSheet.CustomFont -> TvCustomFontDialog(onDismiss = { sheet = null })
+        SettingsSheet.PlayerQuotes -> TvPlayerQuotesDialog(
+            initialText = playerQuotesRaw,
+            initialMode = playerQuoteMode,
+            initialReactions = playerReactions,
+            onDismiss = { sheet = null },
+        )
         null -> Unit
     }
 }
 
 private fun onOff(value: Boolean) = if (value) "On" else "Off"
+
+
+private fun scanTvFiles(extensions: Set<String>): List<File> {
+    val roots = mutableListOf<File>()
+    runCatching {
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)?.let(roots::add)
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)?.let(roots::add)
+        File(Environment.getExternalStorageDirectory(), "Fonts").let(roots::add)
+    }
+    runCatching {
+        File("/storage").listFiles()?.forEach { vol ->
+            if (vol.isDirectory && vol.name != "self" && vol.name != "emulated") {
+                roots += vol
+                roots += File(vol, "Download")
+                roots += File(vol, "Fonts")
+            }
+        }
+    }
+    val found = linkedMapOf<String, File>()
+    for (dir in roots) {
+        if (!dir.exists() || !dir.isDirectory) continue
+        runCatching {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.extension.lowercase() in extensions) {
+                    found[f.absolutePath] = f
+                }
+            }
+        }
+    }
+    return found.values.sortedBy { it.name.lowercase() }
+}
+
+@Composable
+private fun TvCustomFontDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val customFontPath by AppSettings.customFontPath.collectAsState()
+    val fontFiles = remember { scanTvFiles(setOf("ttf", "otf")) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("اختيار خط مخصص (.ttf / .otf)") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (customFontPath.isNotBlank()) {
+                    TvListRow(
+                        title = "استعادة الخط الافتراضي",
+                        destructive = true,
+                        onClick = {
+                            runCatching { File(customFontPath).delete() }
+                            AppSettings.clearCustomFont()
+                            Toast.makeText(context, "تمت استعادة الخط الافتراضي", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        },
+                    )
+                }
+                if (fontFiles.isEmpty()) {
+                    Text(
+                        text = "لم يتم العثور على ملفات .ttf أو .otf في مجلد Download أو Fonts أو الفلاشة. ضع ملف الخط داخل مجلد Download في التلفزيون وأعد فتح هذه القائمة.",
+                        style = TvType.Body,
+                        color = TvGlass.TextSecondary,
+                    )
+                } else {
+                    fontFiles.forEach { file ->
+                        TvListRow(
+                            title = file.name,
+                            subtitle = file.parentFile?.name,
+                            onClick = {
+                                runCatching {
+                                    val dest = File(context.filesDir, "custom_app_font.ttf")
+                                    file.copyTo(dest, overwrite = true)
+                                    Typeface.createFromFile(dest)
+                                    AppSettings.setCustomFont(dest.absolutePath, file.name)
+                                    Toast.makeText(context, "تم تفعيل الخط: ${file.name}", Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                }.onFailure {
+                                    Toast.makeText(context, "ملف الخط غير صالح", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("إغلاق") }
+        },
+    )
+}
+
+@Composable
+private fun TvPlayerQuotesDialog(
+    initialText: String,
+    initialMode: PlayerQuoteMode,
+    initialReactions: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf(initialText) }
+    var mode by remember { mutableStateOf(initialMode) }
+    var reactions by remember { mutableStateOf(initialReactions) }
+    val txtFiles = remember { scanTvFiles(setOf("txt")) }
+    val count = remember(text) { PlayerQuoteDeck.parseQuotes(text).size }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("عبارات المشغّل والتفاعلات") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TvListRow(
+                    title = "التفاعلات الراقية وإحصائيات الفنان",
+                    value = if (reactions) "مُفعّل" else "مُغلق",
+                    onClick = { reactions = !reactions },
+                )
+                TvListRow(
+                    title = "توقيت ظهور العبارات",
+                    value = when (mode) {
+                        PlayerQuoteMode.EVERY_SONG -> "مع كل أغنية"
+                        PlayerQuoteMode.ON_INTERACTION -> "عند التفاعل"
+                        PlayerQuoteMode.PERIODIC -> "تبديل تلقائي"
+                        PlayerQuoteMode.OFF -> "إيقاف"
+                    },
+                    onClick = {
+                        val all = PlayerQuoteMode.entries
+                        mode = all[(all.indexOf(mode) + 1) % all.size]
+                    },
+                )
+                if (txtFiles.isNotEmpty()) {
+                    Text(
+                        text = "استيراد سريع من ملف .txt (في Download أو الفلاشة):",
+                        style = TvType.Caption,
+                        color = TvGlass.TextSecondary,
+                    )
+                    txtFiles.take(5).forEach { file ->
+                        TvListRow(
+                            title = "استيراد: ${file.name}",
+                            onClick = {
+                                runCatching {
+                                    text = file.readText(Charsets.UTF_8)
+                                    Toast.makeText(context, "تم استيراد ${file.name}", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 100.dp, max = 180.dp),
+                    label = { Text("العبارات أو الأبيات ($count عبارة)") },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                AppSettings.setPlayerCustomQuotes(text)
+                AppSettings.setPlayerQuoteMode(mode)
+                AppSettings.setPlayerReactionsEnabled(reactions)
+                onDismiss()
+            }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        },
+    )
+}

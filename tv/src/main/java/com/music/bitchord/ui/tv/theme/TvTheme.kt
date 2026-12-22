@@ -23,7 +23,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import com.music.bitchord.R
+import android.graphics.Typeface
 import com.music.bitchord.data.settings.AppSettings
+import java.io.File
 import com.music.bitchord.data.settings.TvSettings
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -530,12 +532,45 @@ val LocalTvFontFamily = compositionLocalOf { TvSFProDisplay }
 // Theme wrapper — reacts directly to TvSettings.tvTheme
 // ─────────────────────────────────────────────────────────────────────────────
 
+private fun Typography.withFamily(family: FontFamily) = Typography(
+    displayLarge = displayLarge.copy(fontFamily = family),
+    displayMedium = displayMedium.copy(fontFamily = family),
+    displaySmall = displaySmall.copy(fontFamily = family),
+    headlineLarge = headlineLarge.copy(fontFamily = family),
+    headlineMedium = headlineMedium.copy(fontFamily = family),
+    headlineSmall = headlineSmall.copy(fontFamily = family),
+    titleLarge = titleLarge.copy(fontFamily = family),
+    titleMedium = titleMedium.copy(fontFamily = family),
+    titleSmall = titleSmall.copy(fontFamily = family),
+    bodyLarge = bodyLarge.copy(fontFamily = family),
+    bodyMedium = bodyMedium.copy(fontFamily = family),
+    bodySmall = bodySmall.copy(fontFamily = family),
+    labelLarge = labelLarge.copy(fontFamily = family),
+    labelMedium = labelMedium.copy(fontFamily = family),
+    labelSmall = labelSmall.copy(fontFamily = family),
+)
+
 @Composable
 fun BitChordTvTheme(
     content: @Composable () -> Unit,
 ) {
     val tvThemeId by TvSettings.tvTheme.collectAsState()
     val tvUiScale by TvSettings.tvUiScale.collectAsState()
+    val customFontPath by AppSettings.customFontPath.collectAsState()
+    val activeFontFamily = remember(customFontPath) {
+        if (customFontPath.isBlank()) {
+            TvSFProDisplay
+        } else {
+            runCatching {
+                val file = File(customFontPath)
+                if (file.exists() && file.length() > 0L) {
+                    FontFamily(Typeface.createFromFile(file))
+                } else {
+                    TvSFProDisplay
+                }
+            }.getOrDefault(TvSFProDisplay)
+        }
+    }
 
     val palette = when (tvThemeId.lowercase()) {
         "pure_black", "oled", "pure_black_oled" -> TvOledPalette
@@ -559,8 +594,9 @@ fun BitChordTvTheme(
         border = palette.borderSubtle,
     )
 
-    val typography = remember(palette) {
-        createTvTypography(palette)
+    val typography = remember(palette, activeFontFamily) {
+        val base = createTvTypography(palette)
+        if (activeFontFamily == TvSFProDisplay) base else base.withFamily(activeFontFamily)
     }
 
     // Apply user DPI scale by overriding LocalDensity for the entire TV UI tree
@@ -571,7 +607,7 @@ fun BitChordTvTheme(
 
     CompositionLocalProvider(
         LocalTvColors provides palette,
-        LocalTvFontFamily provides TvSFProDisplay,
+        LocalTvFontFamily provides activeFontFamily,
         LocalDensity provides scaledDensity,
     ) {
         MaterialTheme(
